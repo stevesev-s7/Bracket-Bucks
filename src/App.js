@@ -96,7 +96,7 @@ function SportSelector({ onSelect }) {
           <span className="ss-logo-icon">🏆</span>
           <div>
             <div className="ss-logo-title">BRACKET BUCKS</div>
-            <div className="ss-logo-sub">CHICAGO LEAGUE</div>
+            
           </div>
         </div>
         <p className="ss-tagline">Choose your tournament</p>
@@ -118,7 +118,7 @@ function SportSelector({ onSelect }) {
         ))}
       </div>
 
-      <div className="ss-footer">bracket-bucks.com · Chicago League · CHI2025</div>
+      <div className="ss-footer">bracket-bucks.com</div>
     </div>
   );
 }
