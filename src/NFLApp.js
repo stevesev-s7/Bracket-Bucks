@@ -801,17 +801,39 @@ export default function NFLApp() {
             ) : !authUser ? (
               <div style={{ color: "#8a96b8", fontSize: 13 }}>Sign in (above) to request a league.</div>
             ) : pay && pay.status === "pending" ? (
-              <div style={{ color: "#f39c12", fontSize: 13 }}>Payment request received for <b>{authUser.email}</b>. Waiting for the admin to confirm your Venmo payment.</div>
+              <div style={{ fontSize: 13, color: "#c8d0e6" }}>
+                <div style={{ color: "#f39c12", fontWeight: 700, marginBottom: 8 }}>⏳ Payment request received. Waiting for approval.</div>
+                <div style={{ marginBottom: 8 }}>Account: <b>{authUser.email}</b>{pay.venmo_username ? <span> · Venmo: <b>{pay.venmo_username}</b></span> : null}</div>
+                <ul style={{ paddingLeft: 18, margin: "0 0 10px" }}>
+                  <li>The admin checks the public Venmo feed for a payment whose note contains <b>{authUser.email}</b>.</li>
+                  <li>Approval is manual, so it can take a little while. Make sure the payment is <b>public</b>.</li>
+                  <li>Once approved, the league form appears right here. Press Check status to refresh.</li>
+                </ul>
+                <button style={S.btn()} onClick={loadPay}>Check status</button>
+              </div>
             ) : (
               <div style={{ fontSize: 13, color: "#c8d0e6" }}>
                 {pay && pay.status === "used" && <div style={{ color: "#8a96b8", marginBottom: 8 }}>Your last approved payment was already used for a league. Send a new payment to create another.</div>}
+                <div style={{ marginBottom: 10 }}>
+                  <b>$10 per league</b> (one-time, per league). You get a private league with its own invite code, a 4-owner snake draft of the 14 playoff teams, and automatic scoring from ESPN results.
+                </div>
                 <ol style={{ paddingLeft: 18, marginTop: 0 }}>
-                  <li>Send <b>$10</b> to <b style={{ color: "#4da3ff" }}>@bracket-bucks-app</b> on Venmo.</li>
-                  <li>Put your account email <b style={{ color: "#4da3ff" }}>{authUser.email}</b> in the note, and keep the payment <b>public</b>.</li>
-                  <li>Enter your Venmo username and submit. The admin approves once the public payment's note matches your email.</li>
+                  <li>Open Venmo and send <b>$10</b> to <a href="https://venmo.com/u/bracket-bucks-app" target="_blank" rel="noopener noreferrer" style={{ color: "#4da3ff" }}>@bracket-bucks-app</a>.</li>
+                  <li>
+                    In the note, type exactly this email (nothing else is needed):
+                    <div style={{ display: "flex", gap: 8, alignItems: "center", margin: "6px 0" }}>
+                      <code style={{ background: "#0b1220", padding: "6px 10px", borderRadius: 6, color: "#4da3ff" }}>{authUser.email}</code>
+                      <button style={{ ...S.btn(), padding: "6px 10px", fontSize: 12 }} onClick={() => { try { navigator.clipboard.writeText(authUser.email); notify("Email copied."); } catch (e) { notify("Copy failed. Select and copy it manually.", "error"); } }}>Copy</button>
+                    </div>
+                  </li>
+                  <li>Set the payment to <b>Public</b>. Private payments cannot be verified and will not be approved.</li>
+                  <li>Enter your Venmo username below and submit the request.</li>
                 </ol>
-                <input style={{ ...S.input, marginBottom: 10 }} placeholder="Your Venmo username" value={venmoName} onChange={e => setVenmoName(e.target.value)} />
+                <input style={{ ...S.input, marginBottom: 10 }} placeholder="Your Venmo username (e.g. @yourname)" value={venmoName} onChange={e => setVenmoName(e.target.value)} />
                 <button style={S.btn()} onClick={requestAccess}>Submit payment request</button>
+                <div style={{ color: "#8a96b8", fontSize: 12, marginTop: 10 }}>
+                  Approval only happens when the public payment's note matches the email of the account you are signed in with.
+                </div>
               </div>
             )}
             {authUser && !adminUnlocked && (
