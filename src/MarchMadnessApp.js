@@ -597,24 +597,30 @@ function Bracket2026Tab({ owners }) {
 //  Payment Approvals Component 
 function PaymentApprovals({ supabase }) {
   const [payments, setPayments] = React.useState([]);
-  const [loading, setLoading] = React.useState(true);
+  const [loading, setLoading] = React.useState(false);
+  const [pin, setPin] = React.useState("");
+  const [open, setOpen] = React.useState(false);
 
+  // Payment approvals are checked on the server with an approval PIN (not the client-side admin PIN).
   const load = React.useCallback(async () => {
-    const { data } = await supabase.from("payments").select("*").order("created_at", { ascending: false });
-    setPayments(data || []);
+    setLoading(true);
+    const { data, error } = await supabase.rpc("pay_list_all", { p_pin: pin });
     setLoading(false);
-  }, [supabase]);
-
-  React.useEffect(() => { load(); }, [load]);
+    if (error) { setOpen(false); alert(/bad pin/i.test(error.message) ? "Wrong approval PIN." : error.message); return; }
+    setPayments(data || []);
+    setOpen(true);
+  }, [supabase, pin]);
 
   const approve = async (id, email) => {
-    await supabase.from("payments").update({ status: "approved", approved_at: new Date().toISOString() }).eq("id", id);
+    const { error } = await supabase.rpc("pay_approve_any", { p_id: id, p_pin: pin });
+    if (error) { alert(error.message); return; }
     setPayments(prev => prev.map(p => p.id === id ? { ...p, status: "approved" } : p));
     alert("Approved! " + email + " can now create a league.");
   };
 
   const deny = async (id) => {
-    await supabase.from("payments").delete().eq("id", id);
+    const { error } = await supabase.rpc("pay_deny_any", { p_id: id, p_pin: pin });
+    if (error) { alert(error.message); return; }
     setPayments(prev => prev.filter(p => p.id !== id));
   };
 
@@ -629,7 +635,14 @@ function PaymentApprovals({ supabase }) {
           Venmo @bracket-bucks-app
         </span>
       </div>
-      {loading ? <div style={{color:"#445",fontSize:13}}>Loading...</div> : (
+      {!open ? (
+        <div style={{display:"flex",gap:8,maxWidth:420}}>
+          <input type="password" placeholder="Approval PIN" value={pin} onChange={e=>setPin(e.target.value)}
+            onKeyDown={e=>{ if(e.key==="Enter") load(); }}
+            style={{flex:1,background:"#0b1220",color:"#e8ecf6",border:"1px solid #1e2d4a",borderRadius:8,padding:"8px 12px",fontSize:14}} />
+          <button onClick={load} style={{background:"#27ae60",color:"#fff",border:"none",borderRadius:6,padding:"6px 14px",fontSize:12,fontWeight:700,cursor:"pointer"}}>Open</button>
+        </div>
+      ) : loading ? <div style={{color:"#445",fontSize:13}}>Loading...</div> : (
         <>
           {pending.length === 0 && <div style={{color:"#445",fontSize:13,marginBottom:8}}>No pending payments.</div>}
           {pending.map(p => (

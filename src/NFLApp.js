@@ -7,6 +7,8 @@ import { supabase } from "./lib/supabase";
 
 // ─── CONSTANTS ────────────────────────────────────────────────────────────────
 
+const ADMIN_PIN = "1234";
+
 const DEFAULT_ROUND_VALUES = {
   "Wild Card": 0.5,
   "Divisional": 1.0,
@@ -512,13 +514,18 @@ export default function NFLApp() {
   const [newName, setNewName] = useState("");
   const [newSeason, setNewSeason] = useState(2026);
   const [loading, setLoading] = useState(false);
+  const [adminUnlocked, setAdminUnlocked] = useState(false);
+  const [pinInput, setPinInput] = useState("");
+  const [showPin, setShowPin] = useState(false);
+  const [pay, setPay] = useState(null); // payments row for this account (or null)
+  const [venmoName, setVenmoName] = useState("");
   const syncing = useRef(false);
 
   const settings = (league && league.settings) || {};
   const season = settings.season || 2026;
   const tpo = settings.teams_per_owner || 4;
   const rounds = getRounds(settings);
-  const isAdmin = !!(authUser && settings.admin_id && settings.admin_id === authUser.id);
+  const isAdmin = adminUnlocked;
 
   const notify = useCallback((msg, type) => {
     setToast({ msg, type: type || "ok" });
@@ -621,6 +628,23 @@ export default function NFLApp() {
   const out = eliminatedSet(games, standings);
   const stats = calcStats(owners, wins, seedOf, rounds);
 
+  // ── league-creation payment (Venmo, approved manually by the admin)
+  // Rows are namespaced "nfl:<email>" so they never mix with other games' approvals.
+  const payKey = authUser && authUser.email ? "nfl:" + authUser.email.toLowerCase().trim() : null;
+  const loadPay = useCallback(async () => {
+    if (!payKey) { setPay(null); return; }
+    const { data } = await supabase.from("payments").select("*").eq("email", payKey).order("id", { ascending: false }).limit(1);
+    setPay((data && data[0]) || null);
+  }, [payKey]);
+  useEffect(() => { loadPay(); }, [loadPay]);
+  async function requestAccess() {
+    if (!payKey) { notify("Sign in first.", "error"); return; }
+    if (!venmoName.trim()) { notify("Enter your Venmo username.", "error"); return; }
+    const { error } = await supabase.from("payments").insert({ email: payKey, status: "pending", venmo_username: venmoName.trim() });
+    if (error) notify("Could not submit: " + error.message, "error"); else { notify("Request sent. The admin will approve it once they see your payment."); loadPay(); }
+  }
+  const canCreate = adminUnlocked || (pay && pay.status === "approved");
+
   // ── league actions
   function remember(code, name) {
     const next = [{ code, name }, ...myLeagues.filter(l => l.code !== code)];
@@ -654,6 +678,7 @@ export default function NFLApp() {
   }
   async function createLeague() {
     if (!authUser) { notify("Sign in first.", "error"); return; }
+    if (!canCreate) { notify("League creation needs an approved payment.", "error"); return; }
     if (!newName.trim()) return;
     const code = genCode();
     const { error } = await supabase.from("leagues").insert({
@@ -661,6 +686,10 @@ export default function NFLApp() {
       settings: { sport: "nfl", season: Number(newSeason), teams_per_owner: 4, admin_id: authUser.id, round_values: DEFAULT_ROUND_VALUES },
     });
     if (error) { notify("Could not create league: " + error.message, "error"); return; }
+    if (!adminUnlocked && pay && pay.status === "approved") {
+      await supabase.rpc("nfl_use_payment"); // one payment = one league
+      loadPay();
+    }
     await addSelfAsOwner(code);
     remember(code, newName.trim());
     switchLeague(code);
@@ -697,7 +726,7 @@ export default function NFLApp() {
     ["divisions", "🏈 Divisions"], ["roster", "👥 Roster"], ["payouts", "💰 Payouts"],
     ["draft", "📝 Draft"], ["howto", "📖 How to Play"],
   ];
-  if (isAdmin) TABS.push(["admin", "⚙️ Admin"]);
+  TABS.push(["admin", "⚙️ Admin"]);
 
   // ── render
   const shell = { background: "#0b1220", minHeight: "100vh", color: "#e8ecf6", fontFamily: "Nunito, sans-serif", padding: "16px 20px 40px" };
@@ -727,13 +756,49 @@ export default function NFLApp() {
           </div>
           <div style={S.card}>
             <Title>Create a league</Title>
-            <input style={{ ...S.input, marginBottom: 10 }} placeholder="League name" value={newName} onChange={e => setNewName(e.target.value)} />
-            <select style={{ ...S.input, marginBottom: 10 }} value={newSeason} onChange={e => setNewSeason(e.target.value)}>
-              {Object.keys(SEASONS).sort().reverse().map(y => <option key={y} value={y}>{SEASONS[y].label}</option>)}
-            </select>
-            <button style={S.btn()} onClick={createLeague}>Create</button>
+            {canCreate ? (
+              <div>
+                <div style={{ color: "#2ecc71", fontSize: 12, marginBottom: 8 }}>{adminUnlocked ? "Admin unlocked." : "Payment approved. You can create one league."}</div>
+                <input style={{ ...S.input, marginBottom: 10 }} placeholder="League name" value={newName} onChange={e => setNewName(e.target.value)} />
+                <select style={{ ...S.input, marginBottom: 10 }} value={newSeason} onChange={e => setNewSeason(e.target.value)}>
+                  {Object.keys(SEASONS).sort().reverse().map(y => <option key={y} value={y}>{SEASONS[y].label}</option>)}
+                </select>
+                <button style={S.btn()} onClick={createLeague}>Create</button>
+                {adminUnlocked && <button style={{ ...S.btn("#1a1a2e", "#e74c3c"), marginLeft: 8 }} onClick={() => setAdminUnlocked(false)}>Lock Admin</button>}
+              </div>
+            ) : !authUser ? (
+              <div style={{ color: "#8a96b8", fontSize: 13 }}>Sign in (above) to request a league.</div>
+            ) : pay && pay.status === "pending" ? (
+              <div style={{ color: "#f39c12", fontSize: 13 }}>Payment request received for <b>{authUser.email}</b>. Waiting for the admin to confirm your Venmo payment.</div>
+            ) : (
+              <div style={{ fontSize: 13, color: "#c8d0e6" }}>
+                {pay && pay.status === "used" && <div style={{ color: "#8a96b8", marginBottom: 8 }}>Your last approved payment was already used for a league. Send a new payment to create another.</div>}
+                <ol style={{ paddingLeft: 18, marginTop: 0 }}>
+                  <li>Send <b>$10</b> to <b style={{ color: "#4da3ff" }}>@bracket-bucks-app</b> on Venmo.</li>
+                  <li>Put your account email <b style={{ color: "#4da3ff" }}>{authUser.email}</b> in the note, and keep the payment <b>public</b>.</li>
+                  <li>Enter your Venmo username and submit. The admin approves once the public payment's note matches your email.</li>
+                </ol>
+                <input style={{ ...S.input, marginBottom: 10 }} placeholder="Your Venmo username" value={venmoName} onChange={e => setVenmoName(e.target.value)} />
+                <button style={S.btn()} onClick={requestAccess}>Submit payment request</button>
+              </div>
+            )}
+            {!adminUnlocked && (
+              <div style={{ marginTop: 14 }}>
+                {!showPin ? (
+                  <button style={{ ...S.btn("transparent", "#445"), padding: 0, fontSize: 11 }} onClick={() => setShowPin(true)}>Admin</button>
+                ) : (
+                  <div style={{ display: "flex", gap: 8 }}>
+                    <input style={S.input} type="password" placeholder="Admin PIN" value={pinInput}
+                      onChange={e => setPinInput(e.target.value)}
+                      onKeyDown={e => { if (e.key === "Enter") { if (pinInput === ADMIN_PIN) { setAdminUnlocked(true); setPinInput(""); } else notify("Wrong PIN", "error"); } }} />
+                    <button style={S.btn()} onClick={() => { if (pinInput === ADMIN_PIN) { setAdminUnlocked(true); setPinInput(""); } else notify("Wrong PIN", "error"); }}>Unlock</button>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         </div>
+        {adminUnlocked && <PaymentApprovals notify={notify} />}
         {toast && <div style={{ position: "fixed", bottom: 20, right: 20, background: toast.type === "error" ? "#3a1212" : "#12263f", padding: "10px 16px", borderRadius: 8 }}>{toast.msg}</div>}
       </div></div>
     );
@@ -762,12 +827,85 @@ export default function NFLApp() {
       {tab === "payouts" && <PayoutsTab rounds={rounds} owners={owners} />}
       {tab === "draft" && <DraftTab owners={owners} isAdmin={isAdmin} authUser={authUser} tpo={tpo} standings={standings} out={out} onPick={pick} notify={notify} />}
       {tab === "howto" && <HowToPlay tpo={tpo} season={season} />}
+      {tab === "admin" && !isAdmin && (
+        <div style={{ ...S.card, maxWidth: 360 }}>
+          <Title>⚙️ Admin</Title>
+          <input style={{ ...S.input, marginBottom: 10 }} type="password" placeholder="Admin PIN" value={pinInput}
+            onChange={e => setPinInput(e.target.value)}
+            onKeyDown={e => { if (e.key === "Enter") { if (pinInput === ADMIN_PIN) { setAdminUnlocked(true); setPinInput(""); } else notify("Wrong PIN", "error"); } }} />
+          <button style={S.btn()} onClick={() => { if (pinInput === ADMIN_PIN) { setAdminUnlocked(true); setPinInput(""); } else notify("Wrong PIN", "error"); }}>Unlock</button>
+        </div>
+      )}
+      {tab === "admin" && isAdmin && (
+        <div style={{ marginBottom: 12 }}>
+          <button style={S.btn("#1a1a2e", "#e74c3c")} onClick={() => setAdminUnlocked(false)}>Lock Admin</button>
+        </div>
+      )}
       {tab === "admin" && isAdmin && (
         <AdminTab settings={settings} rounds={rounds} owners={owners} leagueCode={leagueCode} tpo={tpo}
           onSave={saveSettings} reload={loadData} notify={notify} />
       )}
       {toast && <div style={{ position: "fixed", bottom: 20, right: 20, background: toast.type === "error" ? "#3a1212" : "#12263f", padding: "10px 16px", borderRadius: 8 }}>{toast.msg}</div>}
     </div></div>
+  );
+}
+
+function PaymentApprovals({ notify }) {
+  const [rows, setRows] = useState([]);
+  const [pin, setPin] = useState("");
+  const [open, setOpen] = useState(false);
+  async function load() {
+    const { data, error } = await supabase.rpc("nfl_list_payments", { p_pin: pin });
+    if (error) { setOpen(false); notify(/bad pin/i.test(error.message) ? "Wrong approval PIN." : error.message, "error"); return; }
+    setRows(data || []); setOpen(true);
+  }
+  async function approve(r) {
+    const email = r.email.replace(/^nfl:/, "");
+    if (!window.confirm("Approve only if Venmo's PUBLIC feed shows a payment to @bracket-bucks-app with this exact email in the note:\n\n" + email + "\n\nApprove?")) return;
+    const { error } = await supabase.rpc("nfl_approve_payment", { p_id: r.id, p_pin: pin });
+    if (error) notify(error.message, "error"); else { notify("Approved " + email); load(); }
+  }
+  async function deny(r) {
+    const { error } = await supabase.rpc("nfl_deny_payment", { p_id: r.id, p_pin: pin });
+    if (error) notify(error.message, "error"); else load();
+  }
+  const pending = rows.filter(r => r.status === "pending");
+  const done = rows.filter(r => r.status !== "pending");
+  return (
+    <div style={S.card}>
+      <Title>Payment approvals</Title>
+      <div style={{ fontSize: 12, color: "#8a96b8", marginBottom: 10 }}>
+        Check <a style={{ color: "#4da3ff" }} href="https://venmo.com/u/bracket-bucks-app" target="_blank" rel="noreferrer">@bracket-bucks-app's public Venmo feed</a>.
+        Approve a request only when a payment's note contains the exact email shown below.
+      </div>
+      {!open ? (
+        <div style={{ display: "flex", gap: 8, maxWidth: 420 }}>
+          <input style={S.input} type="password" placeholder="Approval PIN (server-checked)" value={pin} onChange={e => setPin(e.target.value)}
+            onKeyDown={e => { if (e.key === "Enter") load(); }} />
+          <button style={S.btn()} onClick={load}>Open</button>
+        </div>
+      ) : (
+        <div>
+          {!pending.length && <div style={{ color: "#556", fontSize: 13 }}>No pending requests.</div>}
+          {pending.map(r => (
+            <div key={r.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap", padding: "8px 0", borderBottom: "1px solid #1a2440" }}>
+              <div>
+                <div style={{ color: "#f39c12", fontWeight: 700 }}>{r.email.replace(/^nfl:/, "")}</div>
+                <div style={{ color: "#4da3ff", fontSize: 12 }}>Venmo: {r.venmo_username || "(not provided)"} · {new Date(r.created_at).toLocaleString()}</div>
+              </div>
+              <div>
+                <button style={S.btn("#12361f", "#2ecc71")} onClick={() => approve(r)}>Approve</button>
+                <button style={{ ...S.btn("#3a1212", "#e74c3c"), marginLeft: 8 }} onClick={() => deny(r)}>Deny</button>
+              </div>
+            </div>
+          ))}
+          {done.length > 0 && <div style={{ marginTop: 12, fontSize: 12, color: "#6677aa" }}>
+            {done.map(r => <div key={r.id}>{r.email.replace(/^nfl:/, "")} — {r.status}</div>)}
+          </div>}
+          <button style={{ ...S.btn("transparent", "#6677aa"), marginTop: 8, padding: 0 }} onClick={load}>Refresh</button>
+        </div>
+      )}
+    </div>
   );
 }
 
