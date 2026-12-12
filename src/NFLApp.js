@@ -348,14 +348,14 @@ function DivisionsTab({ owners, standings, out }) {
   );
 }
 
-function RosterTab({ owners, seedOf, out, tpo }) {
+function RosterTab({ owners, seedOf, out, slots }) {
   if (!owners.length) return <Empty text="No owners yet." />;
   return (
     <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 16 }}>
       {owners.map(o => (
         <div key={o.id} style={{ ...S.card, marginBottom: 0, borderTop: "3px solid " + o.color }}>
           <div style={{ fontWeight: 800, color: o.color, marginBottom: 8 }}>{o.name}</div>
-          {Array.from({ length: tpo }).map((_, i) => {
+          {Array.from({ length: Math.max(slots, ...owners.map(o => (o.teams || []).length)) }).map((_, i) => {
             const t = (o.teams || [])[i];
             return (
               <div key={i} style={{ padding: "5px 0", borderBottom: "1px solid #1a2440", fontSize: 14 }}>
@@ -398,14 +398,14 @@ function PayoutsTab({ rounds, owners }) {
   );
 }
 
-function HowToPlay({ tpo, season }) {
+function HowToPlay({ season }) {
   const cfg = SEASONS[season] || SEASONS[2026];
   return (
     <div style={S.card}>
       <Title>📖 How to play</Title>
       <ol style={{ color: "#c8d0e6", lineHeight: 1.7, fontSize: 14, paddingLeft: 20 }}>
-        <li>Join a league with its invite code. Owners take turns in a snake draft, {tpo} teams each, from all 32 NFL teams.</li>
-        <li>14 teams make the playoffs, 7 per conference. The #1 seed gets a bye; teams that miss the playoffs earn nothing.</li>
+        <li>Join a league with its invite code. Once the regular season ends and the seeds are final, the admin opens the draft. Owners take turns in a snake draft of the 14 playoff teams, split as evenly as possible (later picks get the extra team).</li>
+        <li>7 teams per conference make the playoffs. The #1 seed in each conference gets a first-round bye, so it cannot win a Wild Card game.</li>
         <li>Every playoff win pays the owner: round value × the team's seed, collected from each other owner.</li>
         <li>Four rounds: Wild Card ({cfg.dates["Wild Card"]}), Divisional ({cfg.dates["Divisional"]}), Conference Championships ({cfg.dates["Conference Championship"]}), Super Bowl ({cfg.dates["Super Bowl"]}).</li>
         <li>Wins are pulled from ESPN automatically. There are no draws: playoff games always have a winner.</li>
@@ -414,48 +414,67 @@ function HowToPlay({ tpo, season }) {
   );
 }
 
-function DraftTab({ owners, isAdmin, authUser, tpo, standings, out, onPick, notify }) {
+function DraftTab({ owners, isAdmin, authUser, standings, out, onPick, draftOpen, playoffTeams }) {
   const picked = new Set(owners.flatMap(o => (o.teams || []).filter(t => t && t.name).map(t => t.name)));
   const total = picked.size;
   const sorted = [...owners].sort((a, b) => a.num - b.num);
   const n = sorted.length;
-  const complete = n > 0 && total >= n * tpo;
+  const goal = playoffTeams.length;
+  const complete = goal > 0 && total >= goal;
   const round = n ? Math.floor(total / n) : 0;
   const pos = n ? total % n : 0;
   const picker = n ? sorted[round % 2 === 0 ? pos : n - 1 - pos] : null;
   const me = (authUser && ((authUser.user_metadata && authUser.user_metadata.name) || authUser.email) || "").toLowerCase().trim();
   const myTurn = picker && picker.name.toLowerCase().trim() === me;
-  const canPick = !complete && picker && (isAdmin || myTurn);
+  const canPick = draftOpen && !complete && picker && (isAdmin || myTurn);
+  const base = n ? Math.floor(goal / n) : 0;
+  const extra = n ? goal % n : 0;
+  const board = conf => playoffTeams.filter(t => t.conf === conf).sort((a, b) => a.seed - b.seed);
   return (
     <div style={S.card}>
       <Title>📝 Draft</Title>
-      {!n ? <Empty text="No owners yet." /> : complete ? (
-        <div style={{ color: "#2ecc71", fontWeight: 700, marginBottom: 12 }}>Draft complete.</div>
-      ) : (
-        <div style={{ marginBottom: 12, fontSize: 15 }}>
-          Pick {total + 1} of {n * tpo} — on the clock: <b style={{ color: picker.color }}>{picker.name}</b>
-          {!canPick && <span style={{ color: "#6677aa" }}> (waiting for their pick)</span>}
+      {!goal ? <Empty text="The 14 playoff teams appear here once ESPN publishes the playoff standings." /> : (
+        <div>
+          {!draftOpen && (
+            <div style={{ background: "#2a2110", color: "#f1c40f", borderRadius: 8, padding: "10px 12px", fontSize: 13, marginBottom: 12 }}>
+              The draft is not open yet. This board shows the current playoff picture, which can still change until the regular season ends. The admin opens the draft once the seeds are final.
+            </div>
+          )}
+          {n > 0 && (
+            <div style={{ color: "#8a96b8", fontSize: 12, marginBottom: 8 }}>
+              {goal} playoff teams across {n} owner{n === 1 ? "" : "s"}:{" "}
+              {extra === 0 ? base + " teams each." : extra + " owner" + (extra === 1 ? "" : "s") + " get " + (base + 1) + " teams (the " + (base % 2 === 0 ? "first " : "last ") + extra + " in the draft order) and " + (n - extra) + " get " + base + "."}
+            </div>
+          )}
+          {!n ? <Empty text="No owners yet." /> : complete ? (
+            <div style={{ color: "#2ecc71", fontWeight: 700, marginBottom: 12 }}>Draft complete.</div>
+          ) : draftOpen ? (
+            <div style={{ marginBottom: 12, fontSize: 15 }}>
+              Pick {total + 1} of {goal} — on the clock: <b style={{ color: picker.color }}>{picker.name}</b>
+              {!canPick && <span style={{ color: "#6677aa" }}> (waiting for their pick)</span>}
+            </div>
+          ) : null}
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: 16 }}>
+            {["AFC", "NFC"].map(conf => (
+              <div key={conf}>
+                <div style={{ color: "#4da3ff", fontWeight: 800, fontSize: 12, letterSpacing: 1, marginBottom: 6 }}>{conf} PLAYOFF TEAMS</div>
+                {board(conf).map(t => {
+                  const taken = picked.has(t.name);
+                  const owner = owners.find(o => (o.teams || []).some(x => x && x.name === t.name));
+                  return (
+                    <button key={t.name} disabled={taken || !canPick}
+                      onClick={() => onPick(t.name)}
+                      style={{ ...S.btn(taken ? "#0b1220" : "#12263f", taken ? "#445" : "#e8ecf6"), display: "block", width: "100%", textAlign: "left", marginBottom: 4, opacity: taken || !canPick ? 0.6 : 1, cursor: taken || !canPick ? "default" : "pointer" }}>
+                      <SeedBadge seed={t.seed} />{t.name}{t.seed === 1 ? <span style={{ color: "#8a96b8", fontSize: 11, marginLeft: 6 }}>(bye)</span> : null}
+                      {taken && owner ? <span style={{ float: "right", color: owner.color }}>{owner.name}</span> : null}
+                    </button>
+                  );
+                })}
+              </div>
+            ))}
+          </div>
         </div>
       )}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 14 }}>
-        {DIVISIONS.map(d => (
-          <div key={d}>
-            <div style={{ color: DIV_COLORS[d], fontWeight: 800, fontSize: 12, letterSpacing: 1, marginBottom: 4 }}>{d}</div>
-            {TEAM_LIST[d].map(name => {
-              const taken = picked.has(name);
-              const owner = owners.find(o => (o.teams || []).some(t => t && t.name === name));
-              return (
-                <button key={name} disabled={taken || !canPick}
-                  onClick={() => onPick(name)}
-                  style={{ ...S.btn(taken ? "#0b1220" : "#12263f", taken ? "#445" : "#e8ecf6"), display: "block", width: "100%", textAlign: "left", marginBottom: 4, opacity: taken || !canPick ? 0.6 : 1, cursor: taken || !canPick ? "default" : "pointer" }}>
-                  <SeedBadge seed={standings[name] && standings[name].seed} />{name}
-                  {taken && owner ? <span style={{ float: "right", color: owner.color }}>{owner.name}</span> : null}
-                </button>
-              );
-            })}
-          </div>
-        ))}
-      </div>
     </div>
   );
 }
@@ -522,7 +541,6 @@ export default function NFLApp() {
 
   const settings = (league && league.settings) || {};
   const season = settings.season || 2026;
-  const tpo = settings.teams_per_owner || 4;
   const rounds = getRounds(settings);
   const isAdmin = adminUnlocked;
 
@@ -626,6 +644,8 @@ export default function NFLApp() {
   Object.keys(standings).forEach(n => { if (standings[n].seed) seedOf[n] = standings[n].seed; });
   const out = eliminatedSet(games, standings);
   const stats = calcStats(owners, wins, seedOf, rounds);
+  const draftOpen = !!settings.draft_open;
+  const playoffTeams = NFL_TEAMS.filter(t => seedOf[t.name]).map(t => ({ name: t.name, conf: t.conf, division: t.division, seed: seedOf[t.name] }));
 
   // ── league-creation payment (Venmo, approved manually by the admin)
   // Rows are namespaced "nfl:<email>" so they never mix with other games' approvals.
@@ -710,15 +730,19 @@ export default function NFLApp() {
     if (error) notify("Save failed: " + error.message, "error"); else { notify("Saved."); loadData(); }
   }
   async function pick(name) {
+    if (!draftOpen) { notify("The draft is not open yet.", "error"); return; }
+    if (!seedOf[name]) { notify("Only playoff teams can be drafted.", "error"); return; }
     const sorted = [...owners].sort((a, b) => a.num - b.num);
     const total = owners.reduce((s, o) => s + (o.teams || []).filter(t => t && t.name).length, 0);
     const n = sorted.length;
+    if (!n) return;
+    if (total >= playoffTeams.length) { notify("The draft is complete.", "error"); return; }
     const round = Math.floor(total / n);
     const pos = total % n;
     const picker = sorted[round % 2 === 0 ? pos : n - 1 - pos];
     if (owners.some(o => (o.teams || []).some(t => t && t.name === name))) { notify("Already drafted.", "error"); return; }
     const t = TEAM_BY_NAME[name];
-    const teams = [...(picker.teams || []), { seed: 0, name, group: t.division }];
+    const teams = [...(picker.teams || []), { seed: seedOf[name] || 0, name, group: t.division }];
     const { error } = await supabase.from("owners").update({ teams }).eq("id", picker.id);
     if (error) { notify("Pick failed.", "error"); return; }
     setOwners(prev => prev.map(o => (o.id === picker.id ? { ...o, teams } : o)));
@@ -831,10 +855,10 @@ export default function NFLApp() {
       {tab === "wins" && <WinTracker owners={owners} wins={wins} games={games} seedOf={seedOf} rounds={rounds} out={out} isAdmin={isAdmin} onDelete={deleteWin} syncLog={syncLog} />}
       {tab === "schedule" && <ScheduleTab owners={owners} games={games} season={season} />}
       {tab === "divisions" && <DivisionsTab owners={owners} standings={standings} out={out} />}
-      {tab === "roster" && <RosterTab owners={owners} seedOf={seedOf} out={out} tpo={tpo} />}
+      {tab === "roster" && <RosterTab owners={owners} seedOf={seedOf} out={out} slots={Math.ceil(playoffTeams.length / Math.max(owners.length, 1))} />}
       {tab === "payouts" && <PayoutsTab rounds={rounds} owners={owners} />}
-      {tab === "draft" && <DraftTab owners={owners} isAdmin={isAdmin} authUser={authUser} tpo={tpo} standings={standings} out={out} onPick={pick} notify={notify} />}
-      {tab === "howto" && <HowToPlay tpo={tpo} season={season} />}
+      {tab === "draft" && <DraftTab owners={owners} isAdmin={isAdmin} authUser={authUser} standings={standings} out={out} onPick={pick} draftOpen={draftOpen} playoffTeams={playoffTeams} />}
+      {tab === "howto" && <HowToPlay season={season} />}
       {tab === "admin" && !isAdmin && (
         <div style={{ ...S.card, maxWidth: 360 }}>
           <Title>⚙️ Admin</Title>
@@ -850,7 +874,7 @@ export default function NFLApp() {
         </div>
       )}
       {tab === "admin" && isAdmin && (
-        <AdminTab settings={settings} rounds={rounds} owners={owners} leagueCode={leagueCode} tpo={tpo}
+        <AdminTab settings={settings} rounds={rounds} owners={owners} leagueCode={leagueCode} draftOpen={draftOpen}
           onSave={saveSettings} reload={loadData} notify={notify} />
       )}
       {toast && <div style={{ position: "fixed", bottom: 20, right: 20, background: toast.type === "error" ? "#3a1212" : "#12263f", padding: "10px 16px", borderRadius: 8 }}>{toast.msg}</div>}
@@ -919,9 +943,8 @@ function PaymentApprovals({ notify, initialPin }) {
   );
 }
 
-function AdminTab({ rounds, owners, leagueCode, tpo, onSave, reload, notify }) {
+function AdminTab({ rounds, owners, leagueCode, draftOpen, onSave, reload, notify }) {
   const [vals, setVals] = useState(() => Object.fromEntries(rounds.map(r => [r.id, r.dmg])));
-  const [teams, setTeams] = useState(tpo);
   const [newOwner, setNewOwner] = useState("");
   async function addOwner() {
     if (!newOwner.trim()) return;
@@ -958,14 +981,14 @@ function AdminTab({ rounds, owners, leagueCode, tpo, onSave, reload, notify }) {
               onChange={e => setVals({ ...vals, [r.id]: e.target.value })} />
           </label>
         ))}
-        <label style={{ fontSize: 12, color: "#8a96b8" }}>Teams per owner
-          <input style={{ ...S.input, width: 110, display: "block" }} type="number" min="1" max="16" value={teams} onChange={e => setTeams(e.target.value)} />
-        </label>
       </div>
       <button style={{ ...S.btn(), marginTop: 12 }} onClick={() => onSave({
         round_values: Object.fromEntries(Object.keys(vals).map(k => [k, Number(vals[k])])),
-        teams_per_owner: Math.max(1, Math.min(16, Number(teams) || 4)),
       })}>Save settings</button>
+
+      <div style={{ fontWeight: 700, margin: "20px 0 8px" }}>Draft</div>
+      <button style={S.btn(draftOpen ? "#3a1212" : "#12361f", draftOpen ? "#e74c3c" : "#2ecc71")} onClick={() => onSave({ draft_open: !draftOpen })}>{draftOpen ? "Close draft" : "Open draft"}</button>
+      <span style={{ fontSize: 12, color: "#8a96b8", marginLeft: 10 }}>Open only after the regular season ends and the playoff seeds are final.</span>
 
       <div style={{ fontWeight: 700, margin: "20px 0 8px" }}>Owners</div>
       {owners.map(o => (
@@ -987,4 +1010,4 @@ function AdminTab({ rounds, owners, leagueCode, tpo, onSave, reload, notify }) {
 }
 
 // exported for testing
-export const __test = { calcStats, roundFromEvent, eliminatedSet, getRounds, NFL_TEAMS };
+export const __test = { calcStats, roundFromEvent, eliminatedSet, getRounds, NFL_TEAMS, DraftTab };
