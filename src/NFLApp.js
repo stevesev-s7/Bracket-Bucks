@@ -805,8 +805,8 @@ export default function NFLApp() {
                 <div style={{ color: "#f39c12", fontWeight: 700, marginBottom: 8 }}>⏳ Payment request received. Waiting for approval.</div>
                 <div style={{ marginBottom: 8 }}>Account: <b>{authUser.email}</b>{pay.venmo_username ? <span> · Venmo: <b>{pay.venmo_username}</b></span> : null}</div>
                 <ul style={{ paddingLeft: 18, margin: "0 0 10px" }}>
-                  <li>The admin checks the public Venmo feed for a payment whose note contains <b>{authUser.email}</b>.</li>
-                  <li>Approval is manual, so it can take a little while. Make sure the payment is <b>public</b>.</li>
+                  <li>The admin checks Venmo for a payment whose note contains <b>{authUser.email}</b>.</li>
+                  <li>Approval is manual, so it can take a little while.</li>
                   <li>Once approved, the league form appears right here. Press Check status to refresh.</li>
                 </ul>
                 <button style={S.btn()} onClick={loadPay}>Check status</button>
@@ -826,13 +826,12 @@ export default function NFLApp() {
                       <button style={{ ...S.btn(), padding: "6px 10px", fontSize: 12 }} onClick={() => { try { navigator.clipboard.writeText(authUser.email); notify("Email copied."); } catch (e) { notify("Copy failed. Select and copy it manually.", "error"); } }}>Copy</button>
                     </div>
                   </li>
-                  <li>Set the payment to <b>Public</b>. Private payments cannot be verified and will not be approved.</li>
                   <li>Enter your Venmo username below and submit the request.</li>
                 </ol>
                 <input style={{ ...S.input, marginBottom: 10 }} placeholder="Your Venmo username (e.g. @yourname)" value={venmoName} onChange={e => setVenmoName(e.target.value)} />
                 <button style={S.btn()} onClick={requestAccess}>Submit payment request</button>
                 <div style={{ color: "#8a96b8", fontSize: 12, marginTop: 10 }}>
-                  Approval only happens when the public payment's note matches the email of the account you are signed in with.
+                  Approval only happens when the payment's note matches the email of the account you are signed in with.
                 </div>
               </div>
             )}
@@ -917,7 +916,7 @@ function PaymentApprovals({ notify, initialPin }) {
   }
   async function approve(r) {
     const email = r.email.replace(/^nfl:/, "");
-    if (!window.confirm("Approve only if Venmo's PUBLIC feed shows a payment to @bracket-bucks-app with this exact email in the note:\n\n" + email + "\n\nApprove?")) return;
+    if (!window.confirm("Approve only if your Venmo account (@bracket-bucks-app) shows a payment with this exact email in the note:\n\n" + email + "\n\nApprove?")) return;
     const { error } = await supabase.rpc("nfl_approve_payment", { p_id: r.id, p_pin: pin });
     if (error) notify(error.message, "error"); else { notify("Approved " + email); load(); }
   }
@@ -931,7 +930,7 @@ function PaymentApprovals({ notify, initialPin }) {
     <div style={S.card}>
       <Title>Payment approvals</Title>
       <div style={{ fontSize: 12, color: "#8a96b8", marginBottom: 10 }}>
-        Check <a style={{ color: "#4da3ff" }} href="https://venmo.com/u/bracket-bucks-app" target="_blank" rel="noreferrer">@bracket-bucks-app's public Venmo feed</a>.
+        Check your <a style={{ color: "#4da3ff" }} href="https://account.venmo.com/" target="_blank" rel="noreferrer">Venmo transactions</a> for @bracket-bucks-app.
         Approve a request only when a payment's note contains the exact email shown below.
       </div>
       {!open ? (
