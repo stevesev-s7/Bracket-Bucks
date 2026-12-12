@@ -519,6 +519,7 @@ export default function NFLApp() {
   const [showPin, setShowPin] = useState(false);
   const [pay, setPay] = useState(null); // payments row for this account (or null)
   const [venmoName, setVenmoName] = useState("");
+  const [createPin, setCreatePin] = useState("");
   const syncing = useRef(false);
 
   const settings = (league && league.settings) || {};
@@ -680,16 +681,16 @@ export default function NFLApp() {
     if (!authUser) { notify("Sign in first.", "error"); return; }
     if (!canCreate) { notify("League creation needs an approved payment.", "error"); return; }
     if (!newName.trim()) return;
-    const code = genCode();
-    const { error } = await supabase.from("leagues").insert({
-      code, name: newName.trim(),
-      settings: { sport: "nfl", season: Number(newSeason), teams_per_owner: 4, admin_id: authUser.id, round_values: DEFAULT_ROUND_VALUES },
+    if (adminUnlocked && !createPin) { notify("Enter the approval PIN.", "error"); return; }
+    // Created on the server: needs an approved, unused payment, or the server-checked approval PIN.
+    const { data: code, error } = await supabase.rpc("create_nfl_league", {
+      p_name: newName.trim(), p_season: Number(newSeason), p_pin: adminUnlocked ? createPin : null,
     });
-    if (error) { notify("Could not create league: " + error.message, "error"); return; }
-    if (!adminUnlocked && pay && pay.status === "approved") {
-      await supabase.rpc("nfl_use_payment"); // one payment = one league
-      loadPay();
+    if (error) {
+      notify(/bad pin/i.test(error.message) ? "Wrong approval PIN." : /no approved payment/i.test(error.message) ? "You need an approved payment first." : "Could not create league: " + error.message, "error");
+      return;
     }
+    if (!adminUnlocked) loadPay();
     await addSelfAsOwner(code);
     remember(code, newName.trim());
     switchLeague(code);
@@ -763,6 +764,7 @@ export default function NFLApp() {
                 <select style={{ ...S.input, marginBottom: 10 }} value={newSeason} onChange={e => setNewSeason(e.target.value)}>
                   {Object.keys(SEASONS).sort().reverse().map(y => <option key={y} value={y}>{SEASONS[y].label}</option>)}
                 </select>
+                {adminUnlocked && <input style={{ ...S.input, marginBottom: 10 }} type="password" placeholder="Approval PIN (server-checked)" value={createPin} onChange={e => setCreatePin(e.target.value)} />}
                 <button style={S.btn()} onClick={createLeague}>Create</button>
                 {adminUnlocked && <button style={{ ...S.btn("#1a1a2e", "#e74c3c"), marginLeft: 8 }} onClick={() => setAdminUnlocked(false)}>Lock Admin</button>}
               </div>
