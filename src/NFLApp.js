@@ -552,7 +552,7 @@ export default function NFLApp() {
   // auth
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => setAuthUser((data.session && data.session.user) || null));
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_e, s) => setAuthUser((s && s.user) || null));
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_e, s) => { const u = (s && s.user) || null; setAuthUser(u); if (!u) { setAdminUnlocked(false); setCreatePin(""); } });
     return () => subscription.unsubscribe();
   }, []);
 
@@ -662,7 +662,7 @@ export default function NFLApp() {
     const { error } = await supabase.from("payments").insert({ email: payKey, status: "pending", venmo_username: venmoName.trim() });
     if (error) notify("Could not submit: " + error.message, "error"); else { notify("Request sent. The admin will approve it once they see your payment."); loadPay(); }
   }
-  const canCreate = adminUnlocked || (pay && pay.status === "approved");
+  const canCreate = (authUser && adminUnlocked) || (pay && pay.status === "approved");
 
   // Admin unlock: the PIN is verified on the server (it is not stored in this code).
   async function tryUnlock() {
@@ -774,7 +774,7 @@ export default function NFLApp() {
           </div>
         )}
         {loading && <Empty text="Loading…" />}
-        {myLeagues.length > 0 && (
+        {authUser && myLeagues.length > 0 && (
           <div style={S.card}>
             <Title>My leagues</Title>
             {myLeagues.map(l => <button key={l.code} style={{ ...S.btn(), marginRight: 8, marginBottom: 8 }} onClick={() => switchLeague(l.code)}>{l.name} · {l.code}</button>)}
@@ -814,7 +814,7 @@ export default function NFLApp() {
                 <button style={S.btn()} onClick={requestAccess}>Submit payment request</button>
               </div>
             )}
-            {!adminUnlocked && (
+            {authUser && !adminUnlocked && (
               <div style={{ marginTop: 14 }}>
                 {!showPin ? (
                   <button style={{ ...S.btn("transparent", "#445"), padding: 0, fontSize: 11 }} onClick={() => setShowPin(true)}>Admin</button>
@@ -830,7 +830,7 @@ export default function NFLApp() {
             )}
           </div>
         </div>
-        {adminUnlocked && <PaymentApprovals notify={notify} initialPin={createPin} />}
+        {authUser && adminUnlocked && <PaymentApprovals notify={notify} initialPin={createPin} />}
         {toast && <div style={{ position: "fixed", bottom: 20, right: 20, background: toast.type === "error" ? "#3a1212" : "#12263f", padding: "10px 16px", borderRadius: 8 }}>{toast.msg}</div>}
       </div></div>
     );
