@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import MarchMadnessApp from './MarchMadnessApp';
 import WorldCupApp from './WorldCupApp';
+import NFLApp from './NFLApp';
 import './App.css';
 
 const SPORTS = [
@@ -20,6 +21,14 @@ const SPORTS = [
     color: '#1a2440',
     accent: '#e84c3c',
   },
+  {
+    id: 'nfl',
+    label: '2026 NFL Playoffs',
+    icon: '🏈',
+    sub: 'January – February 2027',
+    color: '#0b2447',
+    accent: '#4da3ff',
+  },
 ];
 
 export default function App() {
@@ -28,6 +37,7 @@ export default function App() {
     const hash = window.location.hash.replace('#','');
     if (hash.startsWith('worldcup') || hash === 'wc') return 'worldcup';
     if (hash.startsWith('marchmadness') || hash === 'mm') return 'marchmadness';
+    if (hash.startsWith('nfl')) return 'nfl';
     return null;
   });
 
@@ -48,6 +58,13 @@ export default function App() {
     <div>
       <SportBanner sport={SPORTS[1]} onSwitch={() => selectSport(null)} />
       <MarchMadnessApp />
+    </div>
+  );
+
+  if (sport === 'nfl') return (
+    <div>
+      <SportBanner sport={SPORTS[2]} onSwitch={() => selectSport(null)} />
+      <NFLApp />
     </div>
   );
 
