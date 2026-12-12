@@ -7,8 +7,6 @@ import { supabase } from "./lib/supabase";
 
 // ─── CONSTANTS ────────────────────────────────────────────────────────────────
 
-const ADMIN_PIN = "1234";
-
 const DEFAULT_ROUND_VALUES = {
   "Wild Card": 0.5,
   "Divisional": 1.0,
@@ -646,6 +644,15 @@ export default function NFLApp() {
   }
   const canCreate = adminUnlocked || (pay && pay.status === "approved");
 
+  // Admin unlock: the PIN is verified on the server (it is not stored in this code).
+  async function tryUnlock() {
+    const { data, error } = await supabase.rpc("nfl_admin_unlock", { p_pin: pinInput });
+    if (error || data !== true) { notify("Wrong PIN", "error"); return; }
+    setCreatePin(pinInput);
+    setAdminUnlocked(true);
+    setPinInput("");
+  }
+
   // ── league actions
   function remember(code, name) {
     const next = [{ code, name }, ...myLeagues.filter(l => l.code !== code)];
@@ -764,7 +771,6 @@ export default function NFLApp() {
                 <select style={{ ...S.input, marginBottom: 10 }} value={newSeason} onChange={e => setNewSeason(e.target.value)}>
                   {Object.keys(SEASONS).sort().reverse().map(y => <option key={y} value={y}>{SEASONS[y].label}</option>)}
                 </select>
-                {adminUnlocked && <input style={{ ...S.input, marginBottom: 10 }} type="password" placeholder="Approval PIN (server-checked)" value={createPin} onChange={e => setCreatePin(e.target.value)} />}
                 <button style={S.btn()} onClick={createLeague}>Create</button>
                 {adminUnlocked && <button style={{ ...S.btn("#1a1a2e", "#e74c3c"), marginLeft: 8 }} onClick={() => setAdminUnlocked(false)}>Lock Admin</button>}
               </div>
@@ -792,15 +798,15 @@ export default function NFLApp() {
                   <div style={{ display: "flex", gap: 8 }}>
                     <input style={S.input} type="password" placeholder="Admin PIN" value={pinInput}
                       onChange={e => setPinInput(e.target.value)}
-                      onKeyDown={e => { if (e.key === "Enter") { if (pinInput === ADMIN_PIN) { setAdminUnlocked(true); setPinInput(""); } else notify("Wrong PIN", "error"); } }} />
-                    <button style={S.btn()} onClick={() => { if (pinInput === ADMIN_PIN) { setAdminUnlocked(true); setPinInput(""); } else notify("Wrong PIN", "error"); }}>Unlock</button>
+                      onKeyDown={e => { if (e.key === "Enter") tryUnlock(); }} />
+                    <button style={S.btn()} onClick={tryUnlock}>Unlock</button>
                   </div>
                 )}
               </div>
             )}
           </div>
         </div>
-        {adminUnlocked && <PaymentApprovals notify={notify} />}
+        {adminUnlocked && <PaymentApprovals notify={notify} initialPin={createPin} />}
         {toast && <div style={{ position: "fixed", bottom: 20, right: 20, background: toast.type === "error" ? "#3a1212" : "#12263f", padding: "10px 16px", borderRadius: 8 }}>{toast.msg}</div>}
       </div></div>
     );
@@ -834,8 +840,8 @@ export default function NFLApp() {
           <Title>⚙️ Admin</Title>
           <input style={{ ...S.input, marginBottom: 10 }} type="password" placeholder="Admin PIN" value={pinInput}
             onChange={e => setPinInput(e.target.value)}
-            onKeyDown={e => { if (e.key === "Enter") { if (pinInput === ADMIN_PIN) { setAdminUnlocked(true); setPinInput(""); } else notify("Wrong PIN", "error"); } }} />
-          <button style={S.btn()} onClick={() => { if (pinInput === ADMIN_PIN) { setAdminUnlocked(true); setPinInput(""); } else notify("Wrong PIN", "error"); }}>Unlock</button>
+            onKeyDown={e => { if (e.key === "Enter") tryUnlock(); }} />
+          <button style={S.btn()} onClick={tryUnlock}>Unlock</button>
         </div>
       )}
       {tab === "admin" && isAdmin && (
@@ -852,10 +858,12 @@ export default function NFLApp() {
   );
 }
 
-function PaymentApprovals({ notify }) {
+function PaymentApprovals({ notify, initialPin }) {
   const [rows, setRows] = useState([]);
-  const [pin, setPin] = useState("");
+  const [pin, setPin] = useState(initialPin || "");
   const [open, setOpen] = useState(false);
+  // eslint-disable-next-line
+  useEffect(() => { if (initialPin) load(); }, []);
   async function load() {
     const { data, error } = await supabase.rpc("nfl_list_payments", { p_pin: pin });
     if (error) { setOpen(false); notify(/bad pin/i.test(error.message) ? "Wrong approval PIN." : error.message, "error"); return; }
